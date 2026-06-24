@@ -67,6 +67,11 @@ ros2 launch nero_vr_teleop vr_teleop.launch.py enable_left:=true
 | `max_step_pos` | `0.10` | 单帧笛卡尔位置上限（m） |
 | `use_ik` | `false` | 是否通过 IK 生成关节目标 |
 | `enable_pose_following` | `true` | IK 时是否跟踪姿态 |
+| `soft_hand_enabled` | `true` | 是否启用软体手（仅 `soft_hand_side` 匹配侧生效） |
+| `soft_hand_hand_id` | `1` | 软手 ID（`0`=左手，`1`=右手，对应串口协议） |
+| `soft_hand_side` | `right` | 哪一侧 VR operator 驱动软手 |
+| `soft_hand_cmd_topic` | `control/soft_hand_cmd` | 软手命令 topic |
+| `soft_hand_deflate_servos` | `[30, 30]` | B 键放气后舵机回归角度 |
 
 ---
 
@@ -97,13 +102,28 @@ source install/setup.bash
 - 减少同频段干扰（视频流、下载、其他 VR 设备）。
 - Quest 头显中关闭 WiFi 省电模式。
 
-### 4.3 IK 相关注意事项
+### 4.3 软体手接入（右手 A=grasp1 / B=放气）
+
+- 状态：Python 端已接入，Unity APK 已加 B 键但**需要重新 Build 并安装到 Quest3** 才能生效。
+- 运行前必须先启动软手串口桥：
+  ```bash
+  cd /home/chamber/time_control
+  python3 soft_hand_bridge.py --port /dev/ttyACM0 --baud 115200
+  ```
+- 按键映射（deadman 模式下）：
+  - 右手 **trigger**：激活右臂运动（deadman）。
+  - 右手 **A**：单次触发 `grasp1`；重复按 A 会被忽略，直到 B 放气解锁（防充爆）。
+  - 右手 **B**：放气 + 舵机回 `[30, 30]` + 解锁 A。
+- 软手命令格式：`hand,t1,...,t9,s1,s2\n`（12 字段）；放气：`DEFLATE,hand`。
+- 旧 APK（只发 6 字段 button 包）向后兼容：B 键不可用，但 A 抓握仍可用。
+
+### 4.4 IK 相关注意事项
 
 - 当前 IK 库：`nero_ik_pink.py`（Pinocchio + Pink）。
 - `rot_weight=0.3` / `PostureTask cost=1e-3` 是原始配置。
 - 7-DOF 冗余臂存在多解族；若后续出现关节扭动，可提高 `PostureTask cost` 或 `rot_weight`。
 
-### 4.4 历史已修复问题
+### 4.5 历史已修复问题
 
 - 双手 button UDP 端口冲突：已在 `dual_teleop.py` 中改为**单个共享 button socket**，避免左右手绑定同一端口导致事件随机分发。
 - Button A toggle 边沿检测：已修复，避免 60Hz UDP 包导致连续翻转。
@@ -202,7 +222,8 @@ git commit -m "Initial nero_vr_teleop baseline"
 | 日期 | 改动内容 | 影响范围 |
 |------|---------|---------|
 | 2026-06-02 | 创建 `AGENTS.md`，记录项目上下文与当前决策 | 文档 |
+| 2026-06-24 | 接入软体手：右手 A=grasp1、B=放气；Unity APK 加 B 键；更新 launch 参数 | Python/Unity/文档 |
 
 ---
 
-*最后更新：2026-06-02*
+*最后更新：2026-06-24*

@@ -36,6 +36,11 @@ class NeroDualTeleopNode(Node):
         self.declare_parameter("deadman_trigger", True)
         self.declare_parameter("use_ik", False)
         self.declare_parameter("enable_pose_following", True)
+        self.declare_parameter("soft_hand_enabled", True)
+        self.declare_parameter("soft_hand_hand_id", 1)
+        self.declare_parameter("soft_hand_side", "right")
+        self.declare_parameter("soft_hand_cmd_topic", "control/soft_hand_cmd")
+        self.declare_parameter("soft_hand_deflate_servos", [30, 30])
 
         quest_ip = self.get_parameter("quest_ip").value
         button_port = self.get_parameter("button_port").value
@@ -47,6 +52,11 @@ class NeroDualTeleopNode(Node):
         deadman_trigger = self.get_parameter("deadman_trigger").value
         use_ik = self.get_parameter("use_ik").value
         enable_pose_following = self.get_parameter("enable_pose_following").value
+        soft_hand_enabled = self.get_parameter("soft_hand_enabled").value
+        soft_hand_hand_id = self.get_parameter("soft_hand_hand_id").value
+        soft_hand_side = self.get_parameter("soft_hand_side").value
+        soft_hand_cmd_topic = self.get_parameter("soft_hand_cmd_topic").value
+        soft_hand_deflate_servos = self.get_parameter("soft_hand_deflate_servos").value
 
         self._operators = []
         self._threads = []
@@ -76,6 +86,11 @@ class NeroDualTeleopNode(Node):
                 max_step_pos=max_step_pos,
                 use_ik=use_ik,
                 enable_pose_following=enable_pose_following,
+                soft_hand_enabled=soft_hand_enabled,
+                soft_hand_hand_id=soft_hand_hand_id,
+                soft_hand_side=soft_hand_side,
+                soft_hand_cmd_topic=soft_hand_cmd_topic,
+                soft_hand_deflate_servos=soft_hand_deflate_servos,
             )
             self._operators.append(op)
             self._threads.append(
@@ -98,6 +113,11 @@ class NeroDualTeleopNode(Node):
                 max_step_pos=max_step_pos,
                 use_ik=use_ik,
                 enable_pose_following=enable_pose_following,
+                soft_hand_enabled=soft_hand_enabled,
+                soft_hand_hand_id=soft_hand_hand_id,
+                soft_hand_side=soft_hand_side,
+                soft_hand_cmd_topic=soft_hand_cmd_topic,
+                soft_hand_deflate_servos=soft_hand_deflate_servos,
             )
             self._operators.append(op)
             self._threads.append(
@@ -112,7 +132,8 @@ class NeroDualTeleopNode(Node):
         self.get_logger().info(
             f"Nero VR teleop started: {len(self._operators)} arm(s), "
             f"relative={relative_mode}, deadman={deadman_trigger}, "
-            f"button_port={button_port}"
+            f"button_port={button_port}, "
+            f"soft_hand={soft_hand_enabled}(side={soft_hand_side},hand_id={soft_hand_hand_id})"
         )
 
     def _button_loop(self):

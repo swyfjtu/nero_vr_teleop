@@ -22,6 +22,11 @@ def generate_launch_description():
         DeclareLaunchArgument("deadman_trigger", default_value="true"),
         DeclareLaunchArgument("use_ik", default_value="false"),
         DeclareLaunchArgument("enable_pose_following", default_value="true"),
+        DeclareLaunchArgument("soft_hand_enabled", default_value="true"),
+        DeclareLaunchArgument("soft_hand_hand_id", default_value="1"),
+        DeclareLaunchArgument("soft_hand_side", default_value="right"),
+        DeclareLaunchArgument("soft_hand_cmd_topic", default_value="control/soft_hand_cmd"),
+        DeclareLaunchArgument("soft_hand_deflate_servos", default_value="30,30"),
 
         Node(
             package="nero_vr_teleop",
@@ -45,6 +50,11 @@ def generate_launch_description():
                 "deadman_trigger": LaunchConfiguration("deadman_trigger"),
                 "use_ik": LaunchConfiguration("use_ik"),
                 "enable_pose_following": LaunchConfiguration("enable_pose_following"),
+                "soft_hand_enabled": LaunchConfiguration("soft_hand_enabled"),
+                "soft_hand_hand_id": LaunchConfiguration("soft_hand_hand_id"),
+                "soft_hand_side": LaunchConfiguration("soft_hand_side"),
+                "soft_hand_cmd_topic": LaunchConfiguration("soft_hand_cmd_topic"),
+                "soft_hand_deflate_servos": LaunchConfiguration("soft_hand_deflate_servos"),
             }],
         ),
     ])

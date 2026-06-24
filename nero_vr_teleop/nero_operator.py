@@ -12,6 +12,7 @@ Control modes:
 import os
 import socket
 import time
+import json
 import numpy as np
 from scipy.spatial.transform import Rotation
 
@@ -22,10 +23,49 @@ from nero_vr_teleop.nero_controller import NeroController
 from nero_vr_teleop.nero_ik_pink import inverse_kinematics, JOINT_NAMES
 from nero_vr_teleop.filter import Filter
 from nero_vr_teleop.quest_parser import controller_to_homogeneous, parse_button_state, parse_event
+from std_msgs.msg import String
 
 
 VR_FREQ = 60  # Hz, give firmware time to process each move_p
 MAX_HAND_DELTA_PER_FRAME = 0.10  # meters, safety clamp for UDP drops
+
+
+# ---- Soft hand gesture defaults ------------------------------------------
+# grasp1 chambers are per-command inflation bursts (ms); they are NOT
+# idempotent — re-sending keeps inflating. The operator enforces a
+# one-shot lock (deflate to reset) to avoid over-inflating a cavity.
+DEFAULT_GRASP1_CHAMBERS = [450, 600, 600, 750, 750, 900, 750, 450, 750]
+DEFAULT_GRASP1_SERVOS = [35, 50]
+DEFAULT_DEFLATE_SERVOS = [30, 30]
+
+
+def _build_soft_hand_cmd(hand_id: int, chambers: list, servos: list) -> str:
+    """Build a 12-field command for time_control.ino: hand,t1..t9,s1,s2."""
+    fields = [str(int(hand_id))]
+    fields += [str(int(c)) for c in list(chambers)[:9]]
+    fields += [str(int(a)) for a in list(servos)[:2]]
+    return ",".join(fields)
+
+
+def _load_grasp1_gesture() -> tuple:
+    """Return (chambers[9], servos[2]) for the 'grasp1' gesture.
+
+    Prefer ~/time_control/gestures.json so tuning the keyboard controller
+    automatically updates VR control. Fall back to the built-in defaults.
+    """
+    for path in (os.path.expanduser("~/time_control/gestures.json"),
+                 os.path.expanduser("~/time_control/gestures.json")):
+        if os.path.exists(path):
+            try:
+                with open(path, "r") as f:
+                    g = json.load(f).get("grasp1")
+                if g:
+                    chambers = (list(g.get("chambers", [])) + [0] * 9)[:9]
+                    servos = (list(g.get("servos", [])) + DEFAULT_GRASP1_SERVOS)[:2]
+                    return chambers, servos
+            except Exception:
+                pass
+    return list(DEFAULT_GRASP1_CHAMBERS), list(DEFAULT_GRASP1_SERVOS)
 
 
 def load_calibration(side: str = "right", default_path: str = "~/nero_vr_R_align.npy") -> np.ndarray | None:
@@ -75,6 +115,11 @@ class NeroArmOperator(Component):
         max_step_pos: float = 0.10,
         use_ik: bool = False,
         enable_pose_following: bool = True,
+        soft_hand_enabled: bool = True,
+        soft_hand_hand_id: int = 1,
+        soft_hand_side: str = "right",
+        soft_hand_cmd_topic: str = "control/soft_hand_cmd",
+        soft_hand_deflate_servos: list = None,
     ):
         self._node = node
         self._side = side.lower()
@@ -157,6 +202,24 @@ class NeroArmOperator(Component):
         self._timeout_sec = 0.15
         self._has_warned_timeout = False
         self._button_state_time = 0.0
+
+        # ---- Soft pneumatic hand (optional) ----
+        # Only the operator whose side matches soft_hand_side drives the hand.
+        # A/B buttons are idle in the default deadman (trigger) mode, so they
+        # do not conflict with arm motion control.
+        self._soft_hand_enabled = bool(soft_hand_enabled) and (self._side == soft_hand_side.lower())
+        if self._soft_hand_enabled:
+            self._soft_hand_hand_id = int(soft_hand_hand_id)
+            self._soft_hand_pub = node.create_publisher(String, soft_hand_cmd_topic, 10)
+            self._grasp1_chambers, self._grasp1_servos = _load_grasp1_gesture()
+            self._deflate_servos = list(soft_hand_deflate_servos) if soft_hand_deflate_servos else list(DEFAULT_DEFLATE_SERVOS)
+            # One-shot lock: grasp1 inflation is NOT idempotent, so A is only
+            # allowed to fire once until a B deflate resets it.
+            self._soft_hand_grasped = False
+            self._node.get_logger().info(
+                f"Soft hand ENABLED on {self._side} arm: hand_id={self._soft_hand_hand_id}, "
+                f"A=grasp1, B=deflate(servos {self._deflate_servos})"
+            )
 
         self.notify_component_start(
             f"NeroArmOperator ({namespace or self._side}) "
@@ -496,3 +559,52 @@ class NeroArmOperator(Component):
             self._enabled = False
             self._is_first = True
             self._node.get_logger().warn("Teleop EMERGENCY STOP (button X)")
+            return
+
+        # ---- Soft hand buttons (right controller A / B) ----
+        # Only active when soft hand is enabled AND we are in deadman mode,
+        # where A is otherwise idle (in non-deadman mode A toggles teleop).
+        if not self._soft_hand_enabled or not self._deadman_trigger:
+            return
+        if event == "button_a_press":
+            self._soft_hand_grasp()
+        elif event == "button_b_press":
+            self._soft_hand_deflate()
+
+    # ---- Soft hand actions ----
+
+    def _soft_hand_publish(self, cmd: str):
+        msg = String()
+        msg.data = cmd
+        self._soft_hand_pub.publish(msg)
+
+    def _soft_hand_grasp(self):
+        """Fire the grasp1 gesture once. Repeated A presses are ignored until
+        a B deflate resets the lock — grasp1 chambers are cumulative inflation
+        bursts, so re-firing would keep inflating and could burst a cavity."""
+        if self._soft_hand_grasped:
+            self._node.get_logger().warn(
+                "Soft hand already grasped; press B to deflate before grasping again"
+            )
+            return
+        self._soft_hand_grasped = True
+        cmd = _build_soft_hand_cmd(
+            self._soft_hand_hand_id, self._grasp1_chambers, self._grasp1_servos
+        )
+        self._soft_hand_publish(cmd)
+        self._node.get_logger().info(
+            f"Soft hand GRASP1 (hand {self._soft_hand_hand_id}): "
+            f"chambers={self._grasp1_chambers}, servos={self._grasp1_servos}"
+        )
+
+    def _soft_hand_deflate(self):
+        """Deflate the hand and return servos to the rest pose, then unlock A."""
+        self._soft_hand_publish(f"DEFLATE,{self._soft_hand_hand_id}")
+        self._soft_hand_publish(
+            _build_soft_hand_cmd(self._soft_hand_hand_id, [0] * 9, self._deflate_servos)
+        )
+        self._soft_hand_grasped = False  # unlock: A can grasp again
+        self._node.get_logger().info(
+            f"Soft hand DEFLATE (hand {self._soft_hand_hand_id}); "
+            f"servos -> {self._deflate_servos}, grasp unlocked"
+        )
