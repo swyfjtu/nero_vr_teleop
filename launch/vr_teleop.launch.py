@@ -26,7 +26,7 @@ def generate_launch_description():
         DeclareLaunchArgument("soft_hand_hand_id", default_value="1"),
         DeclareLaunchArgument("soft_hand_side", default_value="right"),
         DeclareLaunchArgument("soft_hand_cmd_topic", default_value="control/soft_hand_cmd"),
-        DeclareLaunchArgument("soft_hand_deflate_servos", default_value="30,30"),
+        DeclareLaunchArgument("soft_hand_deflate_servos", default_value="[30, 30]"),
 
         Node(
             package="nero_vr_teleop",

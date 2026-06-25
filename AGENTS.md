@@ -71,7 +71,7 @@ ros2 launch nero_vr_teleop vr_teleop.launch.py enable_left:=true
 | `soft_hand_hand_id` | `1` | 软手 ID（`0`=左手，`1`=右手，对应串口协议） |
 | `soft_hand_side` | `right` | 哪一侧 VR operator 驱动软手 |
 | `soft_hand_cmd_topic` | `control/soft_hand_cmd` | 软手命令 topic |
-| `soft_hand_deflate_servos` | `[30, 30]` | B 键放气后舵机回归角度 |
+| `soft_hand_deflate_servos` | `[30, 30]` | B 键放气后舵机回归角度（launch 中需写成 `[30, 30]` 数组格式） |
 
 ---
 
@@ -222,7 +222,7 @@ git commit -m "Initial nero_vr_teleop baseline"
 | 日期 | 改动内容 | 影响范围 |
 |------|---------|---------|
 | 2026-06-02 | 创建 `AGENTS.md`，记录项目上下文与当前决策 | 文档 |
-| 2026-06-24 | 接入软体手：右手 A=grasp1、B=放气；Unity APK 加 B 键；更新 launch 参数 | Python/Unity/文档 |
+| 2026-06-24 | 接入软体手：右手 A=grasp1、B=放气；Unity APK 加 B 键；更新 launch 参数；修复 `soft_hand_deflate_servos` 数组类型 | Python/Unity/文档 |
 
 ---
 
