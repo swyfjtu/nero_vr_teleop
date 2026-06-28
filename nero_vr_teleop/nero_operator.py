@@ -47,25 +47,43 @@ def _build_soft_hand_cmd(hand_id: int, chambers: list, servos: list) -> str:
     return ",".join(fields)
 
 
-def _load_grasp1_gesture() -> tuple:
-    """Return (chambers[9], servos[2]) for the 'grasp1' gesture.
+def _load_grasp1_gesture(side: str = "right") -> tuple:
+    """Return (chambers[9], servos[2], name) for the active hand's grasp gesture.
 
     Prefer ~/time_control/gestures.json so tuning the keyboard controller
     automatically updates VR control. Fall back to the built-in defaults.
+
+    Per-side lookup order:
+        1. "grasp1_<side>" (e.g. "grasp1_left")
+        2. "grasp1" (backward compatibility for the right hand)
+
+    Returns:
+        (chambers, servos, gesture_name)
     """
+    side = side.lower()
+    preferred_key = f"grasp1_{side}"
+    fallback_key = "grasp1"
     for path in (os.path.expanduser("~/time_control/gestures.json"),
                  os.path.expanduser("~/time_control/gestures.json")):
         if os.path.exists(path):
             try:
                 with open(path, "r") as f:
-                    g = json.load(f).get("grasp1")
+                    data = json.load(f)
+                if preferred_key in data:
+                    g = data[preferred_key]
+                    name = preferred_key
+                elif fallback_key in data:
+                    g = data[fallback_key]
+                    name = fallback_key
+                else:
+                    g = None
                 if g:
                     chambers = (list(g.get("chambers", [])) + [0] * 9)[:9]
                     servos = (list(g.get("servos", [])) + DEFAULT_GRASP1_SERVOS)[:2]
-                    return chambers, servos
+                    return chambers, servos, name
             except Exception:
                 pass
-    return list(DEFAULT_GRASP1_CHAMBERS), list(DEFAULT_GRASP1_SERVOS)
+    return list(DEFAULT_GRASP1_CHAMBERS), list(DEFAULT_GRASP1_SERVOS), "default"
 
 
 def load_calibration(side: str = "right", default_path: str = "~/nero_vr_R_align.npy") -> np.ndarray | None:
@@ -218,14 +236,18 @@ class NeroArmOperator(Component):
             else:
                 self._soft_hand_hand_id = 1 if self._side == "right" else 0
             self._soft_hand_pub = node.create_publisher(String, soft_hand_cmd_topic, 10)
-            self._grasp1_chambers, self._grasp1_servos = _load_grasp1_gesture()
+            (
+                self._grasp1_chambers,
+                self._grasp1_servos,
+                self._grasp1_name,
+            ) = _load_grasp1_gesture(self._side)
             self._deflate_servos = list(soft_hand_deflate_servos) if soft_hand_deflate_servos else list(DEFAULT_DEFLATE_SERVOS)
             # One-shot lock: grasp1 inflation is NOT idempotent, so A is only
             # allowed to fire once until a B deflate resets it.
             self._soft_hand_grasped = False
             self._node.get_logger().info(
                 f"Soft hand ENABLED on {self._side} arm: hand_id={self._soft_hand_hand_id}, "
-                f"A=grasp1, B=deflate(servos {self._deflate_servos})"
+                f"A={self._grasp1_name}, B=deflate(servos {self._deflate_servos})"
             )
 
         self.notify_component_start(

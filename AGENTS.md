@@ -112,10 +112,10 @@ source install/setup.bash
   ```
 - 按键映射（deadman 模式下）：
   - 右手 **trigger**：激活右臂运动（deadman）。
-  - 右手 **A**：单次触发右手 `grasp1`；重复按 A 会被忽略，直到 B 放气解锁（防充爆）。
+  - 右手 **A**：单次触发右手 `grasp1`（或 `grasp1_right`）；重复按 A 会被忽略，直到 B 放气解锁（防充爆）。
   - 右手 **B**：右手放气 + 舵机回 `[30, 30]` + 解锁 A。
   - 左手 **trigger**：激活左臂运动（deadman）。
-  - 左手 **X**：单次触发左手 `grasp1`；重复按 X 会被忽略，直到 Y 放气解锁。
+  - 左手 **X**：单次触发左手 `grasp1_left`（若存在），否则回退到 `grasp1`；重复按 X 会被忽略，直到 Y 放气解锁。
   - 左手 **Y**：左手放气 + 舵机回 `[30, 30]` + 解锁 X。
 - 软手命令格式：`hand,t1,...,t9,s1,s2\n`（12 字段）；放气：`DEFLATE,hand`。
 - 旧 APK（只发 6/7 字段 button 包）向后兼容：右手 A/B、左手 X 可用，左手 Y 不可用。
@@ -227,6 +227,7 @@ git commit -m "Initial nero_vr_teleop baseline"
 | 2026-06-02 | 创建 `AGENTS.md`，记录项目上下文与当前决策 | 文档 |
 | 2026-06-24 | 接入软体手：右手 A=grasp1、B=放气；Unity APK 加 B 键；更新 launch 参数；修复 `soft_hand_deflate_servos` 数组类型 | Python/Unity/文档 |
 | 2026-06-25 | 双手软手：左手柄 X=grasp1、Y=放气；Unity APK 加 Y 键；hand_id 按 side 自动推断；移除 X 键急停 | Python/Unity/文档 |
+| 2026-06-25 | VR 遥操作按 side 加载手势：右手 `grasp1`，左手优先 `grasp1_left` | Python |
 | 2026-06-25 | 双手软手：左手柄 X=grasp1、Y=放气；Unity APK 加 Y 键；hand_id 按 side 自动推断；移除 X 键急停 | Python/Unity/文档 |
 
 ---
