@@ -47,22 +47,22 @@ def _build_soft_hand_cmd(hand_id: int, chambers: list, servos: list) -> str:
     return ",".join(fields)
 
 
-def _load_grasp1_gesture(side: str = "right") -> tuple:
+def _load_grasp_gesture(side: str = "right", gesture_name: str = "grasp1") -> tuple:
     """Return (chambers[9], servos[2], name) for the active hand's grasp gesture.
 
     Prefer ~/time_control/gestures.json so tuning the keyboard controller
     automatically updates VR control. Fall back to the built-in defaults.
 
     Per-side lookup order:
-        1. "grasp1_<side>" (e.g. "grasp1_left")
-        2. "grasp1" (backward compatibility for the right hand)
+        1. "<gesture_name>_<side>" (e.g. "grasp2_left")
+        2. "<gesture_name>" (backward compatibility / right hand)
 
     Returns:
         (chambers, servos, gesture_name)
     """
     side = side.lower()
-    preferred_key = f"grasp1_{side}"
-    fallback_key = "grasp1"
+    preferred_key = f"{gesture_name}_{side}"
+    fallback_key = gesture_name
     for path in (os.path.expanduser("~/time_control/gestures.json"),
                  os.path.expanduser("~/time_control/gestures.json")):
         if os.path.exists(path):
@@ -138,6 +138,7 @@ class NeroArmOperator(Component):
         soft_hand_side: str = "right",
         soft_hand_cmd_topic: str = "control/soft_hand_cmd",
         soft_hand_deflate_servos: list = None,
+        soft_hand_gesture: str = "grasp1",
     ):
         self._node = node
         self._side = side.lower()
@@ -240,7 +241,7 @@ class NeroArmOperator(Component):
                 self._grasp1_chambers,
                 self._grasp1_servos,
                 self._grasp1_name,
-            ) = _load_grasp1_gesture(self._side)
+            ) = _load_grasp_gesture(self._side, soft_hand_gesture)
             self._deflate_servos = list(soft_hand_deflate_servos) if soft_hand_deflate_servos else list(DEFAULT_DEFLATE_SERVOS)
             # One-shot lock: grasp1 inflation is NOT idempotent, so A is only
             # allowed to fire once until a B deflate resets it.

@@ -41,6 +41,7 @@ class NeroDualTeleopNode(Node):
         self.declare_parameter("soft_hand_side", "right")
         self.declare_parameter("soft_hand_cmd_topic", "control/soft_hand_cmd")
         self.declare_parameter("soft_hand_deflate_servos", [30, 30])
+        self.declare_parameter("soft_hand_gesture", "grasp1")
 
         quest_ip = self.get_parameter("quest_ip").value
         button_port = self.get_parameter("button_port").value
@@ -57,6 +58,7 @@ class NeroDualTeleopNode(Node):
         soft_hand_side = self.get_parameter("soft_hand_side").value
         soft_hand_cmd_topic = self.get_parameter("soft_hand_cmd_topic").value
         soft_hand_deflate_servos = self.get_parameter("soft_hand_deflate_servos").value
+        soft_hand_gesture = self.get_parameter("soft_hand_gesture").value
         enable_right = self.get_parameter("enable_right").value
         enable_left = self.get_parameter("enable_left").value
         # If both arms are enabled, automatically enable soft hand on both sides.
@@ -95,6 +97,7 @@ class NeroDualTeleopNode(Node):
                 soft_hand_side=soft_hand_side_param,
                 soft_hand_cmd_topic=soft_hand_cmd_topic,
                 soft_hand_deflate_servos=soft_hand_deflate_servos,
+                soft_hand_gesture=soft_hand_gesture,
             )
             self._operators.append(op)
             self._threads.append(
@@ -122,6 +125,7 @@ class NeroDualTeleopNode(Node):
                 soft_hand_side=soft_hand_side_param,
                 soft_hand_cmd_topic=soft_hand_cmd_topic,
                 soft_hand_deflate_servos=soft_hand_deflate_servos,
+                soft_hand_gesture=soft_hand_gesture,
             )
             self._operators.append(op)
             self._threads.append(
