@@ -116,7 +116,7 @@ class NeroArmOperator(Component):
         use_ik: bool = False,
         enable_pose_following: bool = True,
         soft_hand_enabled: bool = True,
-        soft_hand_hand_id: int = 1,
+        soft_hand_hand_id: int = -1,
         soft_hand_side: str = "right",
         soft_hand_cmd_topic: str = "control/soft_hand_cmd",
         soft_hand_deflate_servos: list = None,
@@ -207,9 +207,16 @@ class NeroArmOperator(Component):
         # Only the operator whose side matches soft_hand_side drives the hand.
         # A/B buttons are idle in the default deadman (trigger) mode, so they
         # do not conflict with arm motion control.
-        self._soft_hand_enabled = bool(soft_hand_enabled) and (self._side == soft_hand_side.lower())
+        self._soft_hand_enabled = bool(soft_hand_enabled) and (
+            self._side == soft_hand_side.lower() or soft_hand_side.lower() == "both"
+        )
         if self._soft_hand_enabled:
-            self._soft_hand_hand_id = int(soft_hand_hand_id)
+            # Default hand_id follows the serial protocol: right=1, left=0.
+            # soft_hand_hand_id >= 0 can override this per operator.
+            if soft_hand_hand_id >= 0:
+                self._soft_hand_hand_id = int(soft_hand_hand_id)
+            else:
+                self._soft_hand_hand_id = 1 if self._side == "right" else 0
             self._soft_hand_pub = node.create_publisher(String, soft_hand_cmd_topic, 10)
             self._grasp1_chambers, self._grasp1_servos = _load_grasp1_gesture()
             self._deflate_servos = list(soft_hand_deflate_servos) if soft_hand_deflate_servos else list(DEFAULT_DEFLATE_SERVOS)
@@ -555,21 +562,25 @@ class NeroArmOperator(Component):
             self._prev_button_a = button_a
 
     def _handle_event(self, event: str):
-        if event == "button_x_press":
-            self._enabled = False
-            self._is_first = True
-            self._node.get_logger().warn("Teleop EMERGENCY STOP (button X)")
-            return
-
-        # ---- Soft hand buttons (right controller A / B) ----
+        # ---- Soft hand buttons ----
         # Only active when soft hand is enabled AND we are in deadman mode,
-        # where A is otherwise idle (in non-deadman mode A toggles teleop).
+        # where A/X are otherwise idle (in non-deadman mode A toggles teleop).
         if not self._soft_hand_enabled or not self._deadman_trigger:
             return
-        if event == "button_a_press":
-            self._soft_hand_grasp()
-        elif event == "button_b_press":
-            self._soft_hand_deflate()
+
+        # Right controller A/B controls the right soft hand.
+        if self._side == "right":
+            if event == "button_a_press":
+                self._soft_hand_grasp()
+            elif event == "button_b_press":
+                self._soft_hand_deflate()
+
+        # Left controller X/Y controls the left soft hand.
+        elif self._side == "left":
+            if event == "button_x_press":
+                self._soft_hand_grasp()
+            elif event == "button_y_press":
+                self._soft_hand_deflate()
 
     # ---- Soft hand actions ----
 

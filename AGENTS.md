@@ -68,8 +68,8 @@ ros2 launch nero_vr_teleop vr_teleop.launch.py enable_left:=true
 | `use_ik` | `false` | 是否通过 IK 生成关节目标 |
 | `enable_pose_following` | `true` | IK 时是否跟踪姿态 |
 | `soft_hand_enabled` | `true` | 是否启用软体手（仅 `soft_hand_side` 匹配侧生效） |
-| `soft_hand_hand_id` | `1` | 软手 ID（`0`=左手，`1`=右手，对应串口协议） |
-| `soft_hand_side` | `right` | 哪一侧 VR operator 驱动软手 |
+| `soft_hand_hand_id` | `-1` | 软手 ID（`-1`=自动按 side 推断：right=1, left=0） |
+| `soft_hand_side` | `right` | 哪一侧 VR operator 驱动软手；启用双手时自动变为 `both` |
 | `soft_hand_cmd_topic` | `control/soft_hand_cmd` | 软手命令 topic |
 | `soft_hand_deflate_servos` | `[30, 30]` | B 键放气后舵机回归角度（launch 中需写成 `[30, 30]` 数组格式） |
 
@@ -102,9 +102,9 @@ source install/setup.bash
 - 减少同频段干扰（视频流、下载、其他 VR 设备）。
 - Quest 头显中关闭 WiFi 省电模式。
 
-### 4.3 软体手接入（右手 A=grasp1 / B=放气）
+### 4.3 软体手接入（双手：右手 A/B，左手 X/Y）
 
-- 状态：Python 端已接入，Unity APK 已加 B 键但**需要重新 Build 并安装到 Quest3** 才能生效。
+- 状态：Python 端已接入，Unity APK 已加 B/Y 键但**需要重新 Build 并安装到 Quest3** 才能生效。
 - 运行前必须先启动软手串口桥：
   ```bash
   cd /home/chamber/time_control
@@ -112,10 +112,13 @@ source install/setup.bash
   ```
 - 按键映射（deadman 模式下）：
   - 右手 **trigger**：激活右臂运动（deadman）。
-  - 右手 **A**：单次触发 `grasp1`；重复按 A 会被忽略，直到 B 放气解锁（防充爆）。
-  - 右手 **B**：放气 + 舵机回 `[30, 30]` + 解锁 A。
+  - 右手 **A**：单次触发右手 `grasp1`；重复按 A 会被忽略，直到 B 放气解锁（防充爆）。
+  - 右手 **B**：右手放气 + 舵机回 `[30, 30]` + 解锁 A。
+  - 左手 **trigger**：激活左臂运动（deadman）。
+  - 左手 **X**：单次触发左手 `grasp1`；重复按 X 会被忽略，直到 Y 放气解锁。
+  - 左手 **Y**：左手放气 + 舵机回 `[30, 30]` + 解锁 X。
 - 软手命令格式：`hand,t1,...,t9,s1,s2\n`（12 字段）；放气：`DEFLATE,hand`。
-- 旧 APK（只发 6 字段 button 包）向后兼容：B 键不可用，但 A 抓握仍可用。
+- 旧 APK（只发 6/7 字段 button 包）向后兼容：右手 A/B、左手 X 可用，左手 Y 不可用。
 
 ### 4.4 IK 相关注意事项
 
@@ -223,6 +226,8 @@ git commit -m "Initial nero_vr_teleop baseline"
 |------|---------|---------|
 | 2026-06-02 | 创建 `AGENTS.md`，记录项目上下文与当前决策 | 文档 |
 | 2026-06-24 | 接入软体手：右手 A=grasp1、B=放气；Unity APK 加 B 键；更新 launch 参数；修复 `soft_hand_deflate_servos` 数组类型 | Python/Unity/文档 |
+| 2026-06-25 | 双手软手：左手柄 X=grasp1、Y=放气；Unity APK 加 Y 键；hand_id 按 side 自动推断；移除 X 键急停 | Python/Unity/文档 |
+| 2026-06-25 | 双手软手：左手柄 X=grasp1、Y=放气；Unity APK 加 Y 键；hand_id 按 side 自动推断；移除 X 键急停 | Python/Unity/文档 |
 
 ---
 

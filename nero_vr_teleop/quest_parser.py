@@ -4,7 +4,7 @@ Parser for Quest 3 controller pose data from custom Unity App.
 Data formats:
     right:px,py,pz,qx,qy,qz,qw
     left:px,py,pz,qx,qy,qz,qw
-    btn:rTrig,lTrig,rGrip,lGrip,btnA,btnX,btnB   (btnB optional, older app omits it)
+    btn:rTrig,lTrig,rGrip,lGrip,btnA,btnX,btnB,btnY   (btnB/btnY optional, older app omits them)
     event:right_trigger_press
     event:left_trigger_press
     event:right_grip_press
@@ -12,6 +12,7 @@ Data formats:
     event:button_a_press
     event:button_b_press
     event:button_x_press
+    event:button_y_press
 
 Position in meters, quaternion [x, y, z, w].
 """
@@ -66,9 +67,9 @@ def parse_controller_pose(raw_text: str) -> tuple:
 def parse_button_state(raw_text: str) -> dict:
     """Parse button state packet into a dict.
 
-    Format (newer app, 7 fields):
-        btn:rTrig,lTrig,rGrip,lGrip,btnA,btnX,btnB
-    Legacy format (6 fields) is still accepted; button_b then defaults to False.
+    Format (newest app, 8 fields):
+        btn:rTrig,lTrig,rGrip,lGrip,btnA,btnX,btnB,btnY
+    Legacy formats (6 or 7 fields) are still accepted; missing buttons default to False.
     """
     raw_text = raw_text.strip()
     if not raw_text.startswith("btn:"):
@@ -77,10 +78,10 @@ def parse_button_state(raw_text: str) -> dict:
         parts = raw_text[4:].split(",")
         if len(parts) < 6:
             return {}
-        vals = [int(p.strip()) for p in parts[:7]]
-        # pad to 7 so older 6-field packets keep working
-        if len(vals) < 7:
-            vals += [0] * (7 - len(vals))
+        vals = [int(p.strip()) for p in parts[:8]]
+        # pad to 8 so older 6/7-field packets keep working
+        if len(vals) < 8:
+            vals += [0] * (8 - len(vals))
         return {
             "right_trigger": bool(vals[0]),
             "left_trigger": bool(vals[1]),
@@ -89,6 +90,7 @@ def parse_button_state(raw_text: str) -> dict:
             "button_a": bool(vals[4]),
             "button_x": bool(vals[5]),
             "button_b": bool(vals[6]),  # right controller B (secondaryButton)
+            "button_y": bool(vals[7]),  # left controller Y (tertiaryButton)
         }
     except Exception:
         return {}

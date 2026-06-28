@@ -37,7 +37,7 @@ class NeroDualTeleopNode(Node):
         self.declare_parameter("use_ik", False)
         self.declare_parameter("enable_pose_following", True)
         self.declare_parameter("soft_hand_enabled", True)
-        self.declare_parameter("soft_hand_hand_id", 1)
+        self.declare_parameter("soft_hand_hand_id", -1)
         self.declare_parameter("soft_hand_side", "right")
         self.declare_parameter("soft_hand_cmd_topic", "control/soft_hand_cmd")
         self.declare_parameter("soft_hand_deflate_servos", [30, 30])
@@ -57,6 +57,10 @@ class NeroDualTeleopNode(Node):
         soft_hand_side = self.get_parameter("soft_hand_side").value
         soft_hand_cmd_topic = self.get_parameter("soft_hand_cmd_topic").value
         soft_hand_deflate_servos = self.get_parameter("soft_hand_deflate_servos").value
+        enable_right = self.get_parameter("enable_right").value
+        enable_left = self.get_parameter("enable_left").value
+        # If both arms are enabled, automatically enable soft hand on both sides.
+        soft_hand_side_param = "both" if (enable_right and enable_left) else soft_hand_side
 
         self._operators = []
         self._threads = []
@@ -88,7 +92,7 @@ class NeroDualTeleopNode(Node):
                 enable_pose_following=enable_pose_following,
                 soft_hand_enabled=soft_hand_enabled,
                 soft_hand_hand_id=soft_hand_hand_id,
-                soft_hand_side=soft_hand_side,
+                soft_hand_side=soft_hand_side_param,
                 soft_hand_cmd_topic=soft_hand_cmd_topic,
                 soft_hand_deflate_servos=soft_hand_deflate_servos,
             )
@@ -115,7 +119,7 @@ class NeroDualTeleopNode(Node):
                 enable_pose_following=enable_pose_following,
                 soft_hand_enabled=soft_hand_enabled,
                 soft_hand_hand_id=soft_hand_hand_id,
-                soft_hand_side=soft_hand_side,
+                soft_hand_side=soft_hand_side_param,
                 soft_hand_cmd_topic=soft_hand_cmd_topic,
                 soft_hand_deflate_servos=soft_hand_deflate_servos,
             )
@@ -133,7 +137,7 @@ class NeroDualTeleopNode(Node):
             f"Nero VR teleop started: {len(self._operators)} arm(s), "
             f"relative={relative_mode}, deadman={deadman_trigger}, "
             f"button_port={button_port}, "
-            f"soft_hand={soft_hand_enabled}(side={soft_hand_side},hand_id={soft_hand_hand_id})"
+            f"soft_hand={soft_hand_enabled}(side={soft_hand_side_param},hand_id={soft_hand_hand_id})"
         )
 
     def _button_loop(self):
