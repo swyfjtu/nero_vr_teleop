@@ -124,7 +124,6 @@ class NeroArmOperator(Component):
         soft_hand_side: str = "right",
         soft_hand_cmd_topic: str = "control/soft_hand_cmd",
         soft_hand_deflate_servos: list = None,
-        soft_hand_gesture: str = "grasp1",
     ):
         self._node = node
         self._side = side.lower()
@@ -223,11 +222,14 @@ class NeroArmOperator(Component):
             else:
                 self._soft_hand_hand_id = 1 if self._side == "right" else 0
             self._soft_hand_pub = node.create_publisher(String, soft_hand_cmd_topic, 10)
+            # Hard-coded per-side gesture names for now. Right hand uses
+            # "grasp1", left hand uses the tuned "grasp2_left" preset.
+            gesture_name = "grasp2_left" if self._side == "left" else "grasp1"
             (
                 self._grasp1_chambers,
                 self._grasp1_servos,
                 self._grasp1_name,
-            ) = _load_grasp_gesture(soft_hand_gesture)
+            ) = _load_grasp_gesture(gesture_name)
             self._deflate_servos = list(soft_hand_deflate_servos) if soft_hand_deflate_servos else list(DEFAULT_DEFLATE_SERVOS)
             # One-shot lock: grasp1 inflation is NOT idempotent, so A is only
             # allowed to fire once until a B deflate resets it.

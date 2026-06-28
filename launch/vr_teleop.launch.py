@@ -27,8 +27,6 @@ def generate_launch_description():
         DeclareLaunchArgument("soft_hand_side", default_value="right"),
         DeclareLaunchArgument("soft_hand_cmd_topic", default_value="control/soft_hand_cmd"),
         DeclareLaunchArgument("soft_hand_deflate_servos", default_value="[30, 30]"),
-        DeclareLaunchArgument("soft_hand_right_gesture", default_value="grasp1"),
-        DeclareLaunchArgument("soft_hand_left_gesture", default_value="grasp1_left"),
 
         Node(
             package="nero_vr_teleop",
@@ -57,8 +55,6 @@ def generate_launch_description():
                 "soft_hand_side": LaunchConfiguration("soft_hand_side"),
                 "soft_hand_cmd_topic": LaunchConfiguration("soft_hand_cmd_topic"),
                 "soft_hand_deflate_servos": LaunchConfiguration("soft_hand_deflate_servos"),
-                "soft_hand_right_gesture": LaunchConfiguration("soft_hand_right_gesture"),
-                "soft_hand_left_gesture": LaunchConfiguration("soft_hand_left_gesture"),
             }],
         ),
     ])
