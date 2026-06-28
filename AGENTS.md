@@ -72,7 +72,8 @@ ros2 launch nero_vr_teleop vr_teleop.launch.py enable_left:=true
 | `soft_hand_side` | `right` | 哪一侧 VR operator 驱动软手；启用双手时自动变为 `both` |
 | `soft_hand_cmd_topic` | `control/soft_hand_cmd` | 软手命令 topic |
 | `soft_hand_deflate_servos` | `[30, 30]` | B 键放气后舵机回归角度（launch 中需写成 `[30, 30]` 数组格式） |
-| `soft_hand_gesture` | `grasp1` | 抓握手势名前缀；右手查找 `grasp1`，左手查找 `grasp1_left`（或自定义，如 `grasp2` → 左手 `grasp2_left`） |
+| `soft_hand_right_gesture` | `grasp1` | 右手抓握手势名（从 `gestures.json` 查找） |
+| `soft_hand_left_gesture` | `grasp1_left` | 左手抓握手势名（从 `gestures.json` 查找） |
 
 ---
 
@@ -228,7 +229,7 @@ git commit -m "Initial nero_vr_teleop baseline"
 | 2026-06-02 | 创建 `AGENTS.md`，记录项目上下文与当前决策 | 文档 |
 | 2026-06-24 | 接入软体手：右手 A=grasp1、B=放气；Unity APK 加 B 键；更新 launch 参数；修复 `soft_hand_deflate_servos` 数组类型 | Python/Unity/文档 |
 | 2026-06-25 | 双手软手：左手柄 X=grasp1、Y=放气；Unity APK 加 Y 键；hand_id 按 side 自动推断；移除 X 键急停 | Python/Unity/文档 |
-| 2026-06-25 | VR 遥操作按 side 加载手势：支持 `soft_hand_gesture` 参数，左手自动加 `_left` 后缀 | Python/文档 |
+| 2026-06-25 | VR 遥操作支持分别配置左右手抓握手势：`soft_hand_right_gesture` / `soft_hand_left_gesture` | Python/文档 |
 | 2026-06-25 | 双手软手：左手柄 X=grasp1、Y=放气；Unity APK 加 Y 键；hand_id 按 side 自动推断；移除 X 键急停 | Python/Unity/文档 |
 
 ---
