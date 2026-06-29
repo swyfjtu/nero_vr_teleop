@@ -102,23 +102,30 @@ source install/setup.bash
 - 减少同频段干扰（视频流、下载、其他 VR 设备）。
 - Quest 头显中关闭 WiFi 省电模式。
 
-### 4.3 软体手接入（双手：右手 A/B，左手 X/Y）
+### 4.3 软体手接入（双手：摇杆切换 + A/X 执行 + B/Y 归位 Open）
 
-- 状态：Python 端已接入，Unity APK 已加 B/Y 键但**需要重新 Build 并安装到 Quest3** 才能生效。
+- 状态：Python 端已接入，Unity APK **无需改动**（已在发送 `stick:rx,ry,lx,ly` 连续摇杆数据）。
+- 手势配置来源：`~/time_control/gestures.json`。
+  - 右手只使用名字后缀为 `_right` 且**不以 `open` 开头**的手势。
+  - 左手只使用名字后缀为 `_left` 且**不以 `open` 开头**的手势。
+  - 当前可用非 open 手势示例：右手 `[three_right, grasp_right]`，左手 `[three_left, grasp_left]`。
 - 运行前必须先启动软手串口桥：
   ```bash
   cd /home/chamber/time_control
   python3 soft_hand_bridge.py --port /dev/ttyACM0 --baud 115200
   ```
-- 按键映射（deadman 模式下）：
-  - 右手 **trigger**：激活右臂运动（deadman）。
-  - 右手 **A**：单次触发右手 `grasp1`；重复按 A 会被忽略，直到 B 放气解锁（防充爆）。
-  - 右手 **B**：右手放气 + 舵机回 `[30, 30]` + 解锁 A。
-  - 左手 **trigger**：激活左臂运动（deadman）。
-  - 左手 **X**：单次触发左手 `grasp2_left`；重复按 X 会被忽略，直到 Y 放气解锁。
-  - 左手 **Y**：左手放气 + 舵机回 `[30, 30]` + 解锁 X。
+- 按键映射（deadman 模式下，机械臂 trigger 使能逻辑不变）：
+  - **摇杆左右**（右手右摇杆 / 左手左摇杆）：在 open 状态下切换当前手势；非 open 状态会被拒绝，防止带压切换。
+  - 右手 **A**：执行当前选中的右手手势一次；重复按 A 会被忽略，直到切换手势或 B 归位 open（防充爆）。
+  - 右手 **B**：先发送 `DEFLATE,1` 放气，再发送 `open_right` 完整命令，回到 open 状态并解锁切换/执行。
+  - 左手 **X**：执行当前选中的左手势一次；重复按 X 会被忽略，直到切换手势或 Y 归位 open。
+  - 左手 **Y**：先发送 `DEFLATE,0` 放气，再发送 `open_left` 完整命令，回到 open 状态并解锁切换/执行。
 - 软手命令格式：`hand,t1,...,t9,s1,s2\n`（12 字段）；放气：`DEFLATE,hand`。
-- 旧 APK（只发 6/7 字段 button 包）向后兼容：右手 A/B、左手 X 可用，左手 Y 不可用。
+- 安全状态机：
+  - 启动默认 `_is_open=True`，允许切换手势。
+  - A/X 执行手势后 `_is_open=False`、`_gesture_executed=True`：禁止切换、禁止重复执行同一手势。
+  - B/Y 执行 open 后 `_is_open=True`、`_gesture_executed=False`：恢复切换与执行权限。
+  - 摇杆切换新手势后 `_gesture_executed=False`（仍处于 open 状态）：允许执行新手势一次。
 
 ### 4.4 IK 相关注意事项
 
@@ -228,7 +235,8 @@ git commit -m "Initial nero_vr_teleop baseline"
 | 2026-06-24 | 接入软体手：右手 A=grasp1、B=放气；Unity APK 加 B 键；更新 launch 参数；修复 `soft_hand_deflate_servos` 数组类型 | Python/Unity/文档 |
 | 2026-06-25 | 双手软手：左手柄 X=grasp2_left、Y=放气；Unity APK 加 Y 键；hand_id 按 side 自动推断；移除 X 键急停 | Python/Unity/文档 |
 | 2026-06-25 | 双手软手：左手柄 X=grasp1、Y=放气；Unity APK 加 Y 键；hand_id 按 side 自动推断；移除 X 键急停 | Python/Unity/文档 |
+| 2026-06-26 | 软体重构：摇杆左右切换手势（open 状态才可切）；A/X 执行当前手势（同一手势防重复充气）；B/Y 先 DEFLATE 再执行 open 手势；手势来源为 `~/time_control/gestures.json` 中对应 side 的非 open 手势 | Python/文档 |
 
 ---
 
-*最后更新：2026-06-24*
+*最后更新：2026-06-26*

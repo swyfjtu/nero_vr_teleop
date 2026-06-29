@@ -5,6 +5,7 @@ Data formats:
     right:px,py,pz,qx,qy,qz,qw
     left:px,py,pz,qx,qy,qz,qw
     btn:rTrig,lTrig,rGrip,lGrip,btnA,btnX,btnB,btnY   (btnB/btnY optional, older app omits them)
+    stick:rx,ry,lx,ly
     event:right_trigger_press
     event:left_trigger_press
     event:right_grip_press
@@ -102,6 +103,35 @@ def parse_event(raw_text: str) -> str:
     if raw_text.startswith("event:"):
         return raw_text[6:].strip()
     return ""
+
+
+def parse_stick_state(raw_text: str) -> dict:
+    """Parse continuous stick axis packet into a dict.
+
+    Format:
+        stick:rx,ry,lx,ly
+
+    Returns:
+        {"right_stick_x": float, "right_stick_y": float,
+         "left_stick_x": float, "left_stick_y": float}
+        or {} if invalid.
+    """
+    raw_text = raw_text.strip()
+    if not raw_text.startswith("stick:"):
+        return {}
+    try:
+        parts = raw_text[6:].split(",")
+        if len(parts) < 4:
+            return {}
+        vals = [float(p.strip()) for p in parts[:4]]
+        return {
+            "right_stick_x": vals[0],
+            "right_stick_y": vals[1],
+            "left_stick_x": vals[2],
+            "left_stick_y": vals[3],
+        }
+    except Exception:
+        return {}
 
 
 def controller_to_homogeneous(raw_text: str) -> tuple:

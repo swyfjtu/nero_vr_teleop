@@ -7,7 +7,7 @@ import rclpy
 from rclpy.node import Node
 
 from nero_vr_teleop.nero_operator import NeroArmOperator
-from nero_vr_teleop.quest_parser import parse_button_state, parse_event
+from nero_vr_teleop.quest_parser import parse_button_state, parse_event, parse_stick_state
 
 
 class NeroDualTeleopNode(Node):
@@ -153,12 +153,15 @@ class NeroDualTeleopNode(Node):
 
                 event = parse_event(text)
                 state = parse_button_state(text)
+                stick = parse_stick_state(text)
 
                 for op in self._operators:
                     if event:
                         op.feed_button_event(event)
                     if state:
                         op.feed_button_state(state)
+                    if stick:
+                        op.feed_stick_state(stick)
             except BlockingIOError:
                 time.sleep(0.001)
             except Exception as e:

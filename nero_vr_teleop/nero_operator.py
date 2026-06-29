@@ -72,6 +72,32 @@ def _load_grasp_gesture(gesture_name: str = "grasp1") -> tuple:
     return list(DEFAULT_GRASP1_CHAMBERS), list(DEFAULT_GRASP1_SERVOS), "default"
 
 
+def _load_side_gestures(side: str) -> list:
+    """Load non-open gestures for one hand side from gestures.json.
+
+    Filters by suffix: right hand uses *_right, left hand uses *_left.
+    Excludes gestures whose name starts with 'open'.
+    Returns a sorted list of dicts with keys: name, chambers, servos.
+    """
+    suffix = "_right" if side.lower() == "right" else "_left"
+    path = os.path.expanduser("~/time_control/gestures.json")
+    gestures = []
+    if os.path.exists(path):
+        try:
+            with open(path, "r") as f:
+                data = json.load(f)
+            for name in sorted(data.keys()):
+                if name.startswith("open") or not name.endswith(suffix):
+                    continue
+                g = data[name]
+                chambers = (list(g.get("chambers", [])) + [0] * 9)[:9]
+                servos = (list(g.get("servos", [])) + DEFAULT_GRASP1_SERVOS)[:2]
+                gestures.append({"name": name, "chambers": chambers, "servos": servos})
+        except Exception:
+            pass
+    return gestures
+
+
 def load_calibration(side: str = "right", default_path: str = "~/nero_vr_R_align.npy") -> np.ndarray | None:
     # 1. Side-specific R_align (e.g. ~/nero_vr_R_align_right.npy)
     side_path = os.path.expanduser(f"~/nero_vr_R_align_{side}.npy")
@@ -209,7 +235,7 @@ class NeroArmOperator(Component):
 
         # ---- Soft pneumatic hand (optional) ----
         # Only the operator whose side matches soft_hand_side drives the hand.
-        # A/B buttons are idle in the default deadman (trigger) mode, so they
+        # A/B/X/Y buttons are idle in the default deadman (trigger) mode, so they
         # do not conflict with arm motion control.
         self._soft_hand_enabled = bool(soft_hand_enabled) and (
             self._side == soft_hand_side.lower() or soft_hand_side.lower() == "both"
@@ -222,22 +248,37 @@ class NeroArmOperator(Component):
             else:
                 self._soft_hand_hand_id = 1 if self._side == "right" else 0
             self._soft_hand_pub = node.create_publisher(String, soft_hand_cmd_topic, 10)
-            # Hard-coded per-side gesture names for now. Right hand uses
-            # "grasp1", left hand uses the tuned "grasp2_left" preset.
-            gesture_name = "grasp2_left" if self._side == "left" else "grasp1"
-            (
-                self._grasp1_chambers,
-                self._grasp1_servos,
-                self._grasp1_name,
-            ) = _load_grasp_gesture(gesture_name)
-            self._deflate_servos = list(soft_hand_deflate_servos) if soft_hand_deflate_servos else list(DEFAULT_DEFLATE_SERVOS)
-            # One-shot lock: grasp1 inflation is NOT idempotent, so A is only
-            # allowed to fire once until a B deflate resets it.
-            self._soft_hand_grasped = False
-            self._node.get_logger().info(
-                f"Soft hand ENABLED on {self._side} arm: hand_id={self._soft_hand_hand_id}, "
-                f"A={self._grasp1_name}, B=deflate(servos {self._deflate_servos})"
-            )
+
+            # Load all non-open gestures for this side from gestures.json.
+            self._gestures = _load_side_gestures(self._side)
+            if not self._gestures:
+                self._node.get_logger().warn(
+                    f"No non-open gestures found for {self._side} hand in "
+                    "~/time_control/gestures.json; soft hand disabled for this side"
+                )
+                self._soft_hand_enabled = False
+            else:
+                self._gesture_idx = 0
+                self._current_gesture = self._gestures[0]
+                self._deflate_servos = list(soft_hand_deflate_servos) if soft_hand_deflate_servos else list(DEFAULT_DEFLATE_SERVOS)
+
+                # Safety state:
+                # _is_open    : True when the hand is assumed to be in open/deflated state.
+                #                Only allow gesture switching when True.
+                # _gesture_executed : True after A/X executed the current gesture once;
+                #                prevents repeated inflation of the same gesture.
+                self._is_open = True
+                self._gesture_executed = False
+
+                # Stick axis state for edge detection.
+                self._prev_stick_x = 0.0
+                self._stick_threshold = 0.5
+
+                gesture_names = [g["name"] for g in self._gestures]
+                self._node.get_logger().info(
+                    f"Soft hand ENABLED on {self._side} arm: hand_id={self._soft_hand_hand_id}, "
+                    f"gestures={gesture_names}, current={self._current_gesture['name']}"
+                )
 
         self.notify_component_start(
             f"NeroArmOperator ({namespace or self._side}) "
@@ -254,6 +295,43 @@ class NeroArmOperator(Component):
     def feed_button_event(self, event: str):
         """Receive a button event string from unified button listener."""
         self._button_events.append(event)
+
+    def feed_stick_state(self, stick_state: dict):
+        """Receive latest stick axis dict and handle gesture switching.
+
+        Expects keys like right_stick_x / left_stick_x depending on side.
+        Only reacts to a lateral axis crossing the threshold from center.
+        """
+        if not self._soft_hand_enabled:
+            return
+
+        axis_key = "right_stick_x" if self._side == "right" else "left_stick_x"
+        x = float(stick_state.get(axis_key, 0.0))
+        prev_x = self._prev_stick_x
+        self._prev_stick_x = x
+
+        threshold = self._stick_threshold
+        # Edge detection: axis crosses from near-center to beyond threshold.
+        if not (abs(x) > threshold and abs(prev_x) <= threshold):
+            return
+
+        if not self._is_open:
+            self._node.get_logger().warn(
+                "Soft hand gesture switch blocked: hand is not in open state. "
+                "Press B/Y to deflate/open first."
+            )
+            return
+
+        prev_name = self._current_gesture["name"]
+        if x > 0:
+            self._gesture_idx = (self._gesture_idx + 1) % len(self._gestures)
+        else:
+            self._gesture_idx = (self._gesture_idx - 1) % len(self._gestures)
+        self._current_gesture = self._gestures[self._gesture_idx]
+        self._gesture_executed = False
+        self._node.get_logger().info(
+            f"Soft hand gesture switched ({self._side}): {prev_name} -> {self._current_gesture['name']}"
+        )
 
     # ---- Main loop ----
 
@@ -575,23 +653,23 @@ class NeroArmOperator(Component):
     def _handle_event(self, event: str):
         # ---- Soft hand buttons ----
         # Only active when soft hand is enabled AND we are in deadman mode,
-        # where A/X are otherwise idle (in non-deadman mode A toggles teleop).
+        # where A/X/B/Y are otherwise idle (in non-deadman mode A toggles teleop).
         if not self._soft_hand_enabled or not self._deadman_trigger:
             return
 
         # Right controller A/B controls the right soft hand.
         if self._side == "right":
             if event == "button_a_press":
-                self._soft_hand_grasp()
+                self._soft_hand_execute_current_gesture()
             elif event == "button_b_press":
-                self._soft_hand_deflate()
+                self._soft_hand_open()
 
         # Left controller X/Y controls the left soft hand.
         elif self._side == "left":
             if event == "button_x_press":
-                self._soft_hand_grasp()
+                self._soft_hand_execute_current_gesture()
             elif event == "button_y_press":
-                self._soft_hand_deflate()
+                self._soft_hand_open()
 
     # ---- Soft hand actions ----
 
@@ -600,33 +678,49 @@ class NeroArmOperator(Component):
         msg.data = cmd
         self._soft_hand_pub.publish(msg)
 
-    def _soft_hand_grasp(self):
-        """Fire the grasp1 gesture once. Repeated A presses are ignored until
-        a B deflate resets the lock — grasp1 chambers are cumulative inflation
-        bursts, so re-firing would keep inflating and could burst a cavity."""
-        if self._soft_hand_grasped:
+    def _soft_hand_execute_current_gesture(self):
+        """Execute the currently selected gesture once.
+
+        Inflating chambers are time-bursts and not idempotent, so repeated
+        presses for the same gesture are ignored until B/Y open or a stick
+        switch selects a different gesture.
+        """
+        if self._gesture_executed:
             self._node.get_logger().warn(
-                "Soft hand already grasped; press B to deflate before grasping again"
+                f"Soft hand ({self._side}): gesture {self._current_gesture['name']} "
+                "already executed; press B/Y to open or switch gesture first"
             )
             return
-        self._soft_hand_grasped = True
+
+        self._gesture_executed = True
+        self._is_open = False
         cmd = _build_soft_hand_cmd(
-            self._soft_hand_hand_id, self._grasp1_chambers, self._grasp1_servos
+            self._soft_hand_hand_id,
+            self._current_gesture["chambers"],
+            self._current_gesture["servos"],
         )
         self._soft_hand_publish(cmd)
         self._node.get_logger().info(
-            f"Soft hand GRASP1 (hand {self._soft_hand_hand_id}): "
-            f"chambers={self._grasp1_chambers}, servos={self._grasp1_servos}"
+            f"Soft hand EXECUTE ({self._side}, hand {self._soft_hand_hand_id}): "
+            f"gesture={self._current_gesture['name']}, "
+            f"chambers={self._current_gesture['chambers']}, "
+            f"servos={self._current_gesture['servos']}"
         )
 
-    def _soft_hand_deflate(self):
-        """Deflate the hand and return servos to the rest pose, then unlock A."""
+    def _soft_hand_open(self):
+        """Deflate then move servos to the open pose for this hand."""
+        open_name = "open_right" if self._side == "right" else "open_left"
+        chambers, servos, _ = _load_grasp_gesture(open_name)
+
+        # 1. Deflate all chambers first so the hand can actually relax.
         self._soft_hand_publish(f"DEFLATE,{self._soft_hand_hand_id}")
-        self._soft_hand_publish(
-            _build_soft_hand_cmd(self._soft_hand_hand_id, [0] * 9, self._deflate_servos)
-        )
-        self._soft_hand_grasped = False  # unlock: A can grasp again
+        # 2. Send open pose (chambers should be zero, servos to open angles).
+        cmd = _build_soft_hand_cmd(self._soft_hand_hand_id, chambers, servos)
+        self._soft_hand_publish(cmd)
+
+        self._is_open = True
+        self._gesture_executed = False
         self._node.get_logger().info(
-            f"Soft hand DEFLATE (hand {self._soft_hand_hand_id}); "
-            f"servos -> {self._deflate_servos}, grasp unlocked"
+            f"Soft hand OPEN ({self._side}, hand {self._soft_hand_hand_id}): "
+            f"gesture={open_name}, servos={servos}"
         )
