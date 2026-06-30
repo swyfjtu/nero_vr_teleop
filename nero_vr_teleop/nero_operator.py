@@ -265,19 +265,30 @@ class NeroArmOperator(Component):
                 # Safety state:
                 # _is_open    : True when the hand is assumed to be in open/deflated state.
                 #                Only allow gesture switching when True.
-                # _gesture_executed : True after A/X executed the current gesture once;
-                #                prevents repeated inflation of the same gesture.
+                # _soft_hand_step_idx : 0..10, current progress of continuous gesture.
+                #                       10 means the gesture has been fully executed.
                 self._is_open = True
-                self._gesture_executed = False
+                self._soft_hand_step_idx = 0
+
+                # Continuous gesture execution state.
+                self._soft_hand_button_pressed = False
+                self._soft_hand_last_step_time = 0.0
+                self._soft_hand_step_interval = 0.15  # 150ms between steps
+                self._soft_hand_num_steps = 10
 
                 # Stick axis state for edge detection.
                 self._prev_stick_x = 0.0
                 self._stick_threshold = 0.5
 
+                # Pre-load open pose for servo interpolation during continuous execution.
+                open_name = "open_right" if self._side == "right" else "open_left"
+                self._open_chambers, self._open_servos, _ = _load_grasp_gesture(open_name)
+
                 gesture_names = [g["name"] for g in self._gestures]
                 self._node.get_logger().info(
                     f"Soft hand ENABLED on {self._side} arm: hand_id={self._soft_hand_hand_id}, "
-                    f"gestures={gesture_names}, current={self._current_gesture['name']}"
+                    f"gestures={gesture_names}, current={self._current_gesture['name']}, "
+                    f"steps={self._soft_hand_num_steps}, interval={self._soft_hand_step_interval}s"
                 )
 
         self.notify_component_start(
@@ -328,7 +339,8 @@ class NeroArmOperator(Component):
         else:
             self._gesture_idx = (self._gesture_idx - 1) % len(self._gestures)
         self._current_gesture = self._gestures[self._gesture_idx]
-        self._gesture_executed = False
+        self._soft_hand_step_idx = 0  # new gesture not yet executed
+        self._soft_hand_button_pressed = False
         self._node.get_logger().info(
             f"Soft hand gesture switched ({self._side}): {prev_name} -> {self._current_gesture['name']}"
         )
@@ -403,6 +415,10 @@ class NeroArmOperator(Component):
         for event in list(self._button_events):
             self._handle_event(event)
         self._button_events.clear()
+
+        # ---- Soft hand continuous control ----
+        self._update_soft_hand_button_state()
+        self._soft_hand_step_tick()
 
         # ---- Process button state (enable/disable logic) ----
         # Auto-disable if no fresh button state for 150ms (deadman safety)
@@ -660,14 +676,14 @@ class NeroArmOperator(Component):
         # Right controller A/B controls the right soft hand.
         if self._side == "right":
             if event == "button_a_press":
-                self._soft_hand_execute_current_gesture()
+                self._soft_hand_start_gesture()
             elif event == "button_b_press":
                 self._soft_hand_open()
 
         # Left controller X/Y controls the left soft hand.
         elif self._side == "left":
             if event == "button_x_press":
-                self._soft_hand_execute_current_gesture()
+                self._soft_hand_start_gesture()
             elif event == "button_y_press":
                 self._soft_hand_open()
 
@@ -678,34 +694,90 @@ class NeroArmOperator(Component):
         msg.data = cmd
         self._soft_hand_pub.publish(msg)
 
-    def _soft_hand_execute_current_gesture(self):
-        """Execute the currently selected gesture once.
+    def _soft_hand_start_gesture(self):
+        """Begin/resume continuous execution of the current gesture.
 
-        Inflating chambers are time-bursts and not idempotent, so repeated
-        presses for the same gesture are ignored until B/Y open or a stick
-        switch selects a different gesture.
+        Each gesture is split into 10 steps sent 150ms apart. Releasing the
+        button pauses; pressing again resumes. Once all 10 steps are sent,
+        further presses are ignored until B/Y open or stick switch.
         """
-        if self._gesture_executed:
+        if self._soft_hand_step_idx >= self._soft_hand_num_steps:
             self._node.get_logger().warn(
                 f"Soft hand ({self._side}): gesture {self._current_gesture['name']} "
-                "already executed; press B/Y to open or switch gesture first"
+                "already complete; press B/Y to open or switch gesture first"
             )
             return
 
-        self._gesture_executed = True
+        self._soft_hand_button_pressed = True
         self._is_open = False
+        self._soft_hand_last_step_time = time.time()
+        self._node.get_logger().info(
+            f"Soft hand START continuous ({self._side}): "
+            f"gesture={self._current_gesture['name']}, "
+            f"step={self._soft_hand_step_idx}/{self._soft_hand_num_steps}"
+        )
+
+    def _soft_hand_stop_gesture(self):
+        """Pause continuous execution when the button is released."""
+        if self._soft_hand_button_pressed:
+            self._soft_hand_button_pressed = False
+            self._node.get_logger().info(
+                f"Soft hand PAUSE continuous ({self._side}): "
+                f"step={self._soft_hand_step_idx}/{self._soft_hand_num_steps}"
+            )
+
+    def _soft_hand_step_tick(self):
+        """Send the next incremental step if button is held and interval elapsed."""
+        if not self._soft_hand_button_pressed:
+            return
+        if self._soft_hand_step_idx >= self._soft_hand_num_steps:
+            return
+
+        now = time.time()
+        if now - self._soft_hand_last_step_time < self._soft_hand_step_interval:
+            return
+
+        target = self._current_gesture
+        ratio = (self._soft_hand_step_idx + 1) / self._soft_hand_num_steps
+
+        # Chambers: send 1/N of the target each step.
+        step_chambers = [int(c / self._soft_hand_num_steps) for c in target["chambers"]]
+
+        # Servos: linearly interpolate from open pose to target pose.
+        step_servos = [
+            int(self._open_servos[i] + ratio * (target["servos"][i] - self._open_servos[i]))
+            for i in range(2)
+        ]
+
         cmd = _build_soft_hand_cmd(
-            self._soft_hand_hand_id,
-            self._current_gesture["chambers"],
-            self._current_gesture["servos"],
+            self._soft_hand_hand_id, step_chambers, step_servos
         )
         self._soft_hand_publish(cmd)
-        self._node.get_logger().info(
-            f"Soft hand EXECUTE ({self._side}, hand {self._soft_hand_hand_id}): "
-            f"gesture={self._current_gesture['name']}, "
-            f"chambers={self._current_gesture['chambers']}, "
-            f"servos={self._current_gesture['servos']}"
-        )
+
+        self._soft_hand_step_idx += 1
+        self._soft_hand_last_step_time = now
+
+        if self._soft_hand_step_idx >= self._soft_hand_num_steps:
+            self._soft_hand_button_pressed = False
+            self._node.get_logger().info(
+                f"Soft hand COMPLETE ({self._side}): gesture={target['name']}"
+            )
+
+    def _update_soft_hand_button_state(self):
+        """Detect button release for continuous gesture control.
+
+        Button press is handled by the event:button_a/x_press from Unity.
+        Here we monitor the continuous btn: state to detect release.
+        """
+        if not self._soft_hand_enabled:
+            return
+        if not self._button_state:
+            return
+
+        button_key = "button_a" if self._side == "right" else "button_x"
+        currently_pressed = bool(self._button_state.get(button_key, False))
+        if self._soft_hand_button_pressed and not currently_pressed:
+            self._soft_hand_stop_gesture()
 
     def _soft_hand_open(self):
         """Deflate then move servos to the open pose for this hand."""
@@ -719,7 +791,8 @@ class NeroArmOperator(Component):
         self._soft_hand_publish(cmd)
 
         self._is_open = True
-        self._gesture_executed = False
+        self._soft_hand_step_idx = 0
+        self._soft_hand_button_pressed = False
         self._node.get_logger().info(
             f"Soft hand OPEN ({self._side}, hand {self._soft_hand_hand_id}): "
             f"gesture={open_name}, servos={servos}"

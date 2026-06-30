@@ -1,7 +1,7 @@
-# HANDOFF — 软手 VR 遥操作（摇杆切换手势 + A/X 执行 + B/Y 归位 Open）
+# HANDOFF — 软手 VR 遥操作（摇杆切换手势 + A/X 按住连续执行 + B/Y 归位 Open）
 
-> 本文档供下一个 Agent 无缝衔接。最后更新：2026-06-26。
-> 任务：用 Quest3 左右手柄遥操作双臂软手；手柄摇杆切换当前手势，A/X 执行，B/Y 归位 open。
+> 本文档供下一个 Agent 无缝衔接。最后更新：2026-06-29。
+> 任务：用 Quest3 左右手柄遥操作双臂软手；手柄摇杆切换当前手势，A/X 按住连续 10 步执行，B/Y 归位 open。
 
 ---
 
@@ -84,35 +84,50 @@
 - `__init__` soft hand 部分：
   - 加载 side-specific 手势列表。
   - 若列表为空则禁用该侧软手并告警。
-  - 状态：`self._is_open=True`、`self._gesture_executed=False`。
+  - 状态：`self._is_open=True`、`self._soft_hand_step_idx=0`。
+  - 连续执行参数：`self._soft_hand_step_interval=0.15`、`self._soft_hand_num_steps=10`。
+  - 预加载 open 手势的 servos：`self._open_servos`，用于舵机插值。
   - 摇杆阈值：`self._stick_threshold=0.5`。
 - 新增 `feed_stick_state(stick_state)`：
   - 沿边检测：`|x| > 0.5` 且 `|prev_x| <= 0.5` 时触发。
   - 仅当 `_is_open==True` 时允许切换，否则日志告警。
   - `x>0` 下一个，`x<0` 上一个；循环。
-  - 切换后重置 `_gesture_executed=False`。
+  - 切换后重置 `_soft_hand_step_idx=0`、`_soft_hand_button_pressed=False`。
 - `_handle_event`：
-  - right：`button_a_press` → 执行当前手势；`button_b_press` → open。
-  - left：`button_x_press` → 执行当前手势；`button_y_press` → open。
-- `_soft_hand_execute_current_gesture()`：
-  - 若 `_gesture_executed==True` 则忽略并告警（防充爆）。
-  - 否则发送当前手势命令，设置 `_gesture_executed=True`、`_is_open=False`。
+  - right：`button_a_press` → 开始连续执行；`button_b_press` → open。
+  - left：`button_x_press` → 开始连续执行；`button_y_press` → open。
+- `_soft_hand_start_gesture()`：
+  - 若 `_soft_hand_step_idx >= 10` 则忽略并告警（已完成）。
+  - 设置 `_soft_hand_button_pressed=True`、`_is_open=False`。
+- `_soft_hand_stop_gesture()`：
+  - 设置 `_soft_hand_button_pressed=False`。
+- `_soft_hand_step_tick()`（每 tick 调用）：
+  - 若按钮按住且未到 10 步，每 150ms 发送下一步。
+  - chambers 为当前手势目标值的 1/10。
+  - servos 从 `_open_servos` 线性插值到目标 servo 角度，比例 `(step_idx+1)/10`。
+  - 达到 10 步后停止。
+- `_update_soft_hand_button_state()`（每 tick 调用）：
+  - 从 `_button_state` 读取当前 A/X 状态。
+  - 检测到松开时调用 `_soft_hand_stop_gesture()`。
 - `_soft_hand_open()`：
   - 发送 `DEFLATE,{hand_id}` 放气。
-  - 从 `gestures.json` 读取 `open_right`/`open_left` 并发送完整 open 命令（缺失则回退 chambers 全 0 + deflate servos）。
-  - 设置 `_is_open=True`、`_gesture_executed=False`。
+  - 从 `gestures.json` 读取 `open_right`/`open_left` 并发送完整 open 命令（缺失则回退）。
+  - 设置 `_is_open=True`、`_soft_hand_step_idx=0`、`_soft_hand_button_pressed=False`。
 
 ---
 
 ## 5. 状态机
 
 ```
-启动 → _is_open=True, _gesture_executed=False
-摇杆左右（open 状态）→ 切换当前手势 → _gesture_executed=False（_is_open 保持 True）
-A/X → 执行当前手势 → _gesture_executed=True, _is_open=False
-A/X（已执行）→ 忽略，告警
+启动 → _is_open=True, _soft_hand_step_idx=0
+摇杆左右（open 状态）→ 切换当前手势 → _soft_hand_step_idx=0（_is_open 保持 True）
+A/X 按下 → _soft_hand_button_pressed=True, _is_open=False
+按住期间每 150ms → 发送第 k 步，_soft_hand_step_idx += 1
+A/X 松开 → _soft_hand_button_pressed=False（停在当前进度）
+10 步完成 → 即使仍按住也不再发送
+A/X（已完成）→ 忽略，告警
 摇杆（非 open）→ 忽略，告警
-B/Y → DEFLATE + open → _is_open=True, _gesture_executed=False
+B/Y → DEFLATE + open → _is_open=True, _soft_hand_step_idx=0
 ```
 
 ---
@@ -141,14 +156,15 @@ ros2 launch nero_vr_teleop vr_teleop.launch.py \
 ## 7. 启动后应看到的日志
 
 ```text
-Soft hand ENABLED on right arm: hand_id=1, gestures=[three_right, grasp_right], current=three_right
-Soft hand ENABLED on left arm: hand_id=0, gestures=[three_left, grasp_left], current=three_left
+Soft hand ENABLED on right arm: hand_id=1, gestures=[three_right, grasp_right], current=three_right, steps=10, interval=0.15s
+Soft hand ENABLED on left arm: hand_id=0, gestures=[three_left, grasp_left], current=three_left, steps=10, interval=0.15s
 ```
 
 操作日志示例：
 ```text
 Soft hand gesture switched (right): three_right -> grasp_right
-Soft hand EXECUTE (right, hand 1): gesture=grasp_right, chambers=[...], servos=[35,50]
+Soft hand START continuous (right): gesture=grasp_right, step=0/10
+Soft hand COMPLETE (right): gesture=grasp_right
 Soft hand OPEN (right, hand 1): gesture=open_right, servos=[65,30]
 ```
 
@@ -172,7 +188,9 @@ ros2 topic pub --once /control/soft_hand_cmd std_msgs/String "data: 'DEFLATE,1'"
 
 - [ ] 实机测试：双臂软手与机械臂同时运行。
 - [ ] 验证摇杆切换只在 open 状态下生效。
-- [ ] 验证 A/X 同一手势重复按不会二次充气。
+- [ ] 验证按住 A/X 时每 150ms 发送一步，共 10 步。
+- [ ] 验证 10 步完成后继续按住不再充气。
+- [ ] 验证中途松开再按从当前进度继续。
 - [ ] 验证 B/Y 先 DEFLATE 再发送 open 手势。
 - [ ] 若摇杆过灵/过钝，微调 `self._stick_threshold`（当前 0.5）。
 
@@ -184,7 +202,7 @@ ros2 topic pub --once /control/soft_hand_cmd std_msgs/String "data: 'DEFLATE,1'"
 |---|---|
 | `src/nero_vr_teleop/nero_vr_teleop/quest_parser.py` | ✅ 新增 `parse_stick_state` |
 | `src/nero_vr_teleop/nero_vr_teleop/dual_teleop.py` | ✅ 分发 stick 状态 |
-| `src/nero_vr_teleop/nero_vr_teleop/nero_operator.py` | ✅ 重构软手控制 |
+| `src/nero_vr_teleop/nero_vr_teleop/nero_operator.py` | ✅ 重构为按住连续 10 步执行 |
 | `src/nero_vr_teleop/AGENTS.md` | ✅ 更新 |
 | `src/nero_vr_teleop/HANDOFF_soft_hand_vr.md` | ✅ 更新 |
 | Unity APK (`NeroTeleopSender.cs`) | 无需改动 |

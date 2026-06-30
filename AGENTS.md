@@ -236,7 +236,8 @@ git commit -m "Initial nero_vr_teleop baseline"
 | 2026-06-25 | 双手软手：左手柄 X=grasp2_left、Y=放气；Unity APK 加 Y 键；hand_id 按 side 自动推断；移除 X 键急停 | Python/Unity/文档 |
 | 2026-06-25 | 双手软手：左手柄 X=grasp1、Y=放气；Unity APK 加 Y 键；hand_id 按 side 自动推断；移除 X 键急停 | Python/Unity/文档 |
 | 2026-06-26 | 软体重构：摇杆左右切换手势（open 状态才可切）；A/X 执行当前手势（同一手势防重复充气）；B/Y 先 DEFLATE 再执行 open 手势；手势来源为 `~/time_control/gestures.json` 中对应 side 的非 open 手势 | Python/文档 |
+| 2026-06-29 | A/X 按住连续执行手势：固定 10 步、150ms 间隔、舵机从 open 线性插值、10 步完成后锁定 | Python/文档 |
 
 ---
 
-*最后更新：2026-06-26*
+*最后更新：2026-06-29*
