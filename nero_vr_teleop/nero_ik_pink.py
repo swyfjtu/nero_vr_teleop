@@ -28,11 +28,17 @@ import qpsolvers
 # Locate URDF and build robot model (once at import)
 # ============================================================================
 def _find_urdf() -> str:
-    """Find nero_description.urdf in source tree or ament install space."""
-    # 1. Hardcoded absolute path (works in this workspace without sourcing)
-    hardcoded = "/home/chamber/agx_arm_ws/src/agx_arm_ros/src/agx_arm_description/agx_arm_urdf/nero/urdf/nero_description.urdf"
-    if os.path.exists(hardcoded):
-        return hardcoded
+    """Find nero_description.urdf in source tree or ament install space.
+
+    Resolution order:
+      1. Environment variable NERO_URDF_PATH
+      2. Ament install space (after colcon build & source install/setup.bash)
+      3. Source workspace relative to this file
+    """
+    # 1. Environment variable (most flexible for end users)
+    env_path = os.environ.get("NERO_URDF_PATH", "")
+    if env_path and os.path.exists(env_path):
+        return env_path
 
     # 2. Try ament install space (after colcon build & source install/setup.bash)
     try:
@@ -44,10 +50,10 @@ def _find_urdf() -> str:
     except Exception:
         pass
 
-    # 3. Fallback: relative to this file in the source workspace
+    # 3. Fallback: relative to this file (same workspace source tree)
     this_dir = os.path.dirname(os.path.abspath(__file__))
     path = os.path.join(
-        this_dir, "..", "..", "..", "agx_arm_ros", "src", "agx_arm_description",
+        this_dir, "..", "..", "..", "src", "agx_arm_ros", "src", "agx_arm_description",
         "agx_arm_urdf", "nero", "urdf", "nero_description.urdf",
     )
     path = os.path.normpath(path)

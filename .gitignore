@@ -23,3 +23,7 @@ log/
 # OS
 .DS_Store
 Thumbs.db
+
+# AI agent context / developer handoff (not for end users)
+AGENTS.md
+HANDOFF_soft_hand_vr.md
